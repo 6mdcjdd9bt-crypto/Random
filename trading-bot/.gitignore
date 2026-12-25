@@ -1,0 +1,6 @@
+data/
+*.log
+backtest.html
+dashboard.html
+STOP
+__pycache__/

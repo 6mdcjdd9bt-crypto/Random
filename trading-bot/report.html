@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="de">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trading-Bot</title>
+<style>
+:root{color-scheme:light;--bg:#f7f7f7;--card:#fff;--ink:#191919;--ink2:#666;--grid:#e6e6e6;--s1:#257de0;--s2:#f47230}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101010;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#333;--s1:#338ced;--s2:#e76624}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1000px;padding:24px 16px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 8px}p{color:var(--ink2);margin:4px 0 16px}
+section{background:var(--card);border-radius:10px;padding:16px;margin-top:16px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{color:var(--ink2);font-weight:500}th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+.key{display:inline-block;width:16px;height:2px;margin-right:6px;vertical-align:middle}
+.legend span{margin-right:18px}
+#chart{position:relative}svg{display:block;width:100%;touch-action:pan-y}svg:focus-visible{outline:2px solid var(--s1)}
+text{fill:var(--ink2);font-size:12px}
+#tip{position:absolute;top:8px;pointer-events:none;background:var(--card);border:1px solid var(--grid);border-radius:6px;padding:6px 10px;font-size:13px;white-space:nowrap}
+.scroll{max-height:420px;overflow:auto}.scroll th{position:sticky;top:0;background:var(--card)}
+</style>
+<h1 id="title"></h1><p id="sub"></p>
+<section><table id="stats"></table></section>
+<section><h2>Kontostand in Dollar</h2><div class="legend" id="legend"></div><div id="chart"></div></section>
+<section><h2>Ergebnis je Jahr</h2><table id="years"></table></section>
+<section><h2>Trades</h2><div class="scroll"><table id="trades"></table></div></section>
+<script>
+const D=/*DATA*/null;
+const $=id=>document.getElementById(id), names=['Bot',D.symbol+' kaufen und halten'], cols=['var(--s1)','var(--s2)'], S=[D.bot,D.hold];
+const num=(x,d=0)=>x.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=x=>num(x*100,1)+' %', day=d=>d.split('-').reverse().join('.');
+function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
+function table(id,head,rows){const t=$(id);[head,...rows].forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th',c)));t.append(tr)})}
+function key(i,text){const s=el('span'),k=el('i');k.className='key';k.style.background=cols[i];s.append(k,text);return s}
+$('title').textContent=D.title;
+$('sub').textContent=`${day(D.dates[0])} bis ${day(D.dates.at(-1))}. Kein echtes Geld.`;
+table('stats',['','Pro Jahr','Gesamt','Größter Verlust','Sharpe'],D.stats.map((s,i)=>[names[i],pct(s.cagr),pct(s.total),pct(s.dd),num(s.sharpe,2)]));
+const years=[];let from=0;
+for(let i=0;i<D.dates.length;i++)if(i==D.dates.length-1||D.dates[i+1].slice(0,4)!=D.dates[i].slice(0,4)){years.unshift([D.dates[i].slice(0,4),...S.map(s=>pct(s[i]/s[from]-1))]);from=i}
+table('years',['Jahr',...names],years);
+if(D.rows.length)table('trades',D.head,D.rows);else $('trades').replaceWith(el('p','Noch keine Trades.'));
+names.forEach((n,i)=>$('legend').append(key(i,n)));
+
+const NS='http://www.w3.org/2000/svg',box=$('chart');
+function draw(){
+  box.replaceChildren();
+  const W=box.clientWidth,H=340,L=62,R=12,T=12,B=26,n=D.dates.length;
+  const all=S.flat();let lo=Math.min(...all),hi=Math.max(...all);if(hi==lo){hi+=1;lo-=1}
+  const raw=(hi-lo)/5,p=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(k=>k*p).find(k=>k>=raw);
+  lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
+  const X=i=>L+i/(n-1)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+  const svg=document.createElementNS(NS,'svg');svg.setAttribute('height',H);svg.setAttribute('tabindex',0);svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','Kontostand im Zeitverlauf, Pfeiltasten zeigen einzelne Tage. Die Jahreswerte stehen in der Tabelle darunter.');
+  const add=(t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;svg.append(e);return e};
+  for(let k=0;k<=Math.round((hi-lo)/step);k++){const v=lo+k*step;add('line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:'var(--grid)'});add('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},num(v,step<1?2:0))}
+  const ticks=Math.min(n,W<560?3:6);
+  for(let k=0;k<ticks;k++){const i=Math.round(k*(n-1)/Math.max(ticks-1,1));add('text',{x:X(i),y:H-6,'text-anchor':k==0?'start':k==ticks-1?'end':'middle'},n>500?D.dates[i].slice(0,4):day(D.dates[i]))}
+  S.forEach((s,j)=>add('path',{d:s.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(''),fill:'none',stroke:cols[j],'stroke-width':2,'stroke-linejoin':'round'}));
+  const cross=add('line',{y1:T,y2:H-B,stroke:'var(--ink2)',visibility:'hidden'});
+  const dots=S.map((_,j)=>add('circle',{r:4,fill:cols[j],stroke:'var(--card)','stroke-width':2,visibility:'hidden'}));
+  const tip=el('div');tip.id='tip';tip.hidden=true;box.append(svg,tip);
+  let cur=n-1;
+  const show=i=>{cur=Math.max(0,Math.min(n-1,i));const x=X(cur);cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility','visible');
+    dots.forEach((d,j)=>{d.setAttribute('cx',x);d.setAttribute('cy',Y(S[j][cur]));d.setAttribute('visibility','visible')});
+    tip.replaceChildren(el('div',day(D.dates[cur])),...S.map((s,j)=>{const r=el('div'),k=key(j,'');k.append(el('strong',num(s[cur])+' $'),' '+names[j]);r.append(k);return r}));
+    tip.hidden=false;tip.style.left=Math.max(0,x>W/2?x-tip.offsetWidth-12:x+12)+'px'};
+  const hide=()=>{tip.hidden=true;[cross,...dots].forEach(e=>e.setAttribute('visibility','hidden'))};
+  svg.onpointermove=e=>show(Math.round((e.clientX-svg.getBoundingClientRect().left-L)/(W-L-R)*(n-1)));
+  svg.onpointerleave=svg.onblur=hide;svg.onfocus=()=>show(cur);
+  svg.onkeydown=e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(k){show(cur+k);e.preventDefault()}};
+}
+draw();addEventListener('resize',draw);
+if(D.refresh)setTimeout(()=>location.reload(),60000);
+</script>
+</html>
